@@ -1,0 +1,201 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Helios Run {{ run_id }}</title>
+  <style>
+    :root{
+      --bg:#f6f6f7;
+      --card:#ffffff;
+      --text:#111;
+      --muted:#666;
+      --border:#e6e6e9;
+      --btn:#111;
+      --btnText:#fff;
+      --btn2:#fff;
+      --btn2Text:#111;
+      --radius:18px;
+    }
+    body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif;background:var(--bg);color:var(--text);}
+    .wrap{max-width:1100px;margin:28px auto;padding:0 18px;}
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;}
+    h1{margin:0;font-size:38px;letter-spacing:-0.02em;}
+    .pill{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:13px;background:#111;color:#fff;border-radius:999px;padding:8px 12px;}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:18px;}
+    .card h2{margin:0 0 12px 0;font-size:18px;}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+    .btn{
+      background:var(--btn);color:var(--btnText);
+      border:none;border-radius:14px;padding:10px 14px;
+      font-weight:600;cursor:pointer;
+    }
+    .btn.secondary{
+      background:var(--btn2);color:var(--btn2Text);
+      border:1px solid var(--border);
+    }
+    input[type="file"]{border:1px solid var(--border);border-radius:12px;padding:8px;background:#fff;}
+    .muted{color:var(--muted);font-size:13px;}
+    pre{margin:10px 0 0 0;white-space:pre-wrap;background:#0b0b0c;color:#f2f2f2;border-radius:14px;padding:12px;border:1px solid #1c1c1f;overflow:auto;}
+    .formgrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;}
+    @media (max-width:900px){.formgrid{grid-template-columns:1fr;}}
+    label{font-size:12px;color:#444;margin-bottom:6px;display:block;}
+    input[type="text"], textarea{
+      width:100%;border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:14px;
+    }
+    textarea{min-height:44px;resize:vertical;}
+    .footerbar{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <h1>Run <span class="pill">{{ run_id }}</span></h1>
+      <div class="row">
+        <a class="btn secondary" href="/start.html">Return to Start</a>
+        <a class="btn secondary" href="/runs/{{ run_id }}/report.pdf?download=1">Download PDF</a>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Upload CSV</h2>
+        <form id="csvForm" class="row" action="/api/runs/{{ run_id }}/upload/csv" method="post" enctype="multipart/form-data">
+          <input type="file" name="files" multiple />
+          <button class="btn" type="submit">Upload CSV</button>
+        </form>
+        <div class="muted">Select multiple *.csv files. They save to <code>runs/{{ run_id }}/input/csv</code>.</div>
+
+        <div style="height:12px"></div>
+
+        <h2>Upload PNG</h2>
+        <form id="pngForm" class="row" action="/api/runs/{{ run_id }}/upload/png" method="post" enctype="multipart/form-data">
+          <input type="file" name="files" multiple />
+          <button class="btn" type="submit">Upload PNG</button>
+        </form>
+        <div class="muted">Select multiple *.png files. They save to <code>runs/{{ run_id }}/input/png</code>.</div>
+      </div>
+
+      <div class="card">
+        <h2>Saved Files</h2>
+        <div class="muted">This is live from <code>/runs/{{ run_id }}/files</code>.</div>
+        <pre id="filesJson">{ "loading": true }</pre>
+
+        <div class="footerbar">
+          <div class="row">
+            <button class="btn secondary" type="button" onclick="refreshFiles()">Refresh</button>
+          </div>
+          <div class="muted" id="filesSummary"></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:16px"></div>
+
+    <div class="card">
+      <h2>Test Metadata</h2>
+      <div class="muted">Saved to <code>runs/{{ run_id }}/meta.json</code> and used for PDF auto-naming.</div>
+
+      <div style="height:12px"></div>
+
+      <div class="formgrid">
+        <div>
+          <label>Test Name</label>
+          <input id="meta_test_name" type="text" placeholder='e.g., White_Control_Pad_01' />
+        </div>
+        <div>
+          <label>Sample / Code</label>
+          <input id="meta_sample_id" type="text" placeholder='e.g., S1' />
+        </div>
+        <div>
+          <label>Operator</label>
+          <input id="meta_operator" type="text" placeholder='e.g., andrew' />
+        </div>
+      </div>
+
+      <div style="height:10px"></div>
+
+      <div>
+        <label>Notes</label>
+        <textarea id="meta_notes" placeholder="Anything that helps match handwritten sheet to this run..."></textarea>
+      </div>
+
+      <div class="footerbar">
+        <div class="row">
+          <button class="btn" type="button" onclick="saveMeta()">Save Meta</button>
+          <button class="btn secondary" type="button" onclick="loadMeta()">Reload Meta</button>
+        </div>
+        <div class="muted" id="metaStatus">Not saved</div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+async function refreshFiles(){
+  const pre = document.getElementById("filesJson");
+  const sum = document.getElementById("filesSummary");
+  pre.textContent = '{ "loading": true }';
+  sum.textContent = "";
+  try{
+    const r = await fetch(`/runs/{{ run_id }}/files`, {cache:"no-store"});
+    const j = await r.json();
+    pre.textContent = JSON.stringify(j, null, 2);
+    if (j && j.ok){
+      sum.textContent = `CSV: ${j.csv_count} | PNG: ${j.png_count}`;
+    }
+  }catch(e){
+    pre.textContent = JSON.stringify({ok:false,error:String(e)}, null, 2);
+  }
+}
+
+async function loadMeta(){
+  const st = document.getElementById("metaStatus");
+  st.textContent = "Loading...";
+  try{
+    const r = await fetch(`/api/runs/{{ run_id }}/meta`, {cache:"no-store"});
+    const j = await r.json();
+    const m = j.meta || j || {};
+    document.getElementById("meta_test_name").value = m.test_name || "";
+    document.getElementById("meta_sample_id").value = m.sample_id || "";
+    document.getElementById("meta_operator").value = m.operator || "";
+    document.getElementById("meta_notes").value = m.notes || "";
+    st.textContent = "Loaded";
+  }catch(e){
+    st.textContent = "Load failed: " + String(e);
+  }
+}
+
+async function saveMeta(){
+  const st = document.getElementById("metaStatus");
+  st.textContent = "Saving...";
+  const payload = {
+    test_name: document.getElementById("meta_test_name").value || "",
+    sample_id: document.getElementById("meta_sample_id").value || "",
+    operator: document.getElementById("meta_operator").value || "",
+    notes: document.getElementById("meta_notes").value || ""
+  };
+  try{
+    const r = await fetch(`/api/runs/{{ run_id }}/meta`, {
+      method:"POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json();
+    if (j.ok){
+      st.textContent = "Saved";
+    } else {
+      st.textContent = "Save failed: " + (j.error || "unknown");
+    }
+  }catch(e){
+    st.textContent = "Save failed: " + String(e);
+  }
+}
+
+refreshFiles();
+loadMeta();
+</script>
+</body>
+</html>

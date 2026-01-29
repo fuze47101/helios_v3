@@ -1,0 +1,201 @@
+import re
+import os
+import uuid
+import json
+from pathlib import Path
+import traceback
+from pydantic import BaseModel
+from datetime import datetime
+
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.responses import JSONResponse
+from fastapi import Body
+from fastapi import Form
+from fastapi import Query
+
+
+def _safe_filename(s: str, fallback: str = "test") -> str:
+    s = (s or "").strip()
+    if not s:
+        s = fallback
+    # keep alnum, dash, underscore; collapse whitespace to underscore
+    s = re.sub(r"\s+", "_", s)
+    s = re.sub(r"[^A-Za-z0-9._-]+", "", s)
+    s = s.strip("._-")
+    return s or fallback
+
+from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse
+from fastapi.templating import Jinja2Templates
+from fastapi import Request
+from app.pdf_report import build_pdf
+
+# -------------------------
+# Storage root (canonical)
+# -------------------------
+BASE_DIR = Path(__file__).resolve().parents[1]
+RUNS_DIR = Path(os.getenv("HELIOS_RUNS_DIR", str(BASE_DIR / "runs"))).resolve()
+RUNS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# -------------------------
+# Canonical local storage (Railway-safe)
+# Repo-root relative, deterministic
+# -------------------------
+BASE_DIR = Path(__file__).resolve().parent.parent
+app = FastAPI()
+templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+
+def run_dir(run_id: str) -> Path:
+    rp = RUNS_DIR / run_id
+    (rp / "input" / "csv").mkdir(parents=True, exist_ok=True)
+    (rp / "input" / "png").mkdir(parents=True, exist_ok=True)
+    (rp / "analysis_out").mkdir(parents=True, exist_ok=True)
+    return rp
+
+@app.get("/start.html", response_class=HTMLResponse)
+def start_page(request: Request):
+    return templates.TemplateResponse("start.html", {"request": request})
+
+
+# -------------------------
+# Meta (user-entered) per run
+# -------------------------
+class MetaIn(BaseModel):
+    test_name: str | None = None
+    operator: str | None = None
+    sample_id: str | None = None
+    notes: str | None = None
+
+def _meta_file_for_run(run_id: str) -> Path:
+    rp = run_dir(run_id)
+    return rp / "meta.json"
+
+def _read_json(p: Path) -> dict:
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8", errors="ignore") or "{}")
+    except Exception:
+        return {}
+
+def _write_json(p: Path, obj: dict) -> None:
+    p.write_text(json.dumps(obj, indent=2, sort_keys=True), encoding="utf-8")
+
+@app.post("/api/runs/{run_id}/meta")
+def save_meta(run_id: str, payload: MetaIn):
+    """
+    Saves meta.json under runs/<run_id>/meta.json (your local working folder).
+    Always returns JSON; never throws an uncaught exception (prevents 500).
+    """
+    try:
+        p = _meta_file_for_run(run_id)
+        meta = _read_json(p)
+
+        incoming = payload.model_dump(exclude_none=True)
+        meta.update(incoming)
+        meta["run_id"] = run_id
+        meta["updated_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+
+        _write_json(p, meta)
+
+        return {"ok": True, "run_id": run_id, "meta_path": str(p), "meta": meta}
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse(
+            status_code=500,
+            content={"ok": False, "run_id": run_id, "error": str(e)},
+        )
+
+@app.post("/api/runs/new")
+def new_run():
+    run_id = uuid.uuid4().hex[:10]
+    run_dir(run_id)
+    return RedirectResponse(f"/runs/{run_id}/report", status_code=303)
+
+@app.get("/runs/{run_id}/report", response_class=HTMLResponse)
+def report(run_id: str):
+    rp = RUNS_DIR / run_id
+    if not rp.exists():
+        raise HTTPException(status_code=404, detail="Run not found")
+    return templates.TemplateResponse(
+        "report.html",
+        {"request": {}, "run_id": run_id}
+    )
+
+
+
+# -------------------------
+# PDF report (A inline + B download) with auto filename (run_id + meta.test_name)
+# -------------------------
+@app.get("/runs/{run_id}/report.pdf")
+def run_report_pdf(
+    run_id: str,
+    sec_per_frame: float = Query(1.0, ge=0.01, le=60.0),
+    download: bool = Query(False),
+):
+    rp = run_dir(run_id)
+    pdf_path = build_pdf(run_id, rp, sec_per_frame=sec_per_frame)
+
+    meta = load_meta(rp)
+    tn = slugify_filename(meta.get("test_name", ""))
+    if tn:
+        fname = f"helios_{run_id}_{tn}.pdf"
+    else:
+        fname = f"helios_{run_id}.pdf"
+
+    if download:
+        return FileResponse(pdf_path, media_type="application/pdf", filename=fname)
+
+    return FileResponse(
+        pdf_path,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{fname}"'},
+    )
+
+
+@app.post("/api/runs/{run_id}/upload_csv")
+async def upload_csv(run_id: str, files: list[UploadFile] = File(...)):
+    rp = run_dir(run_id) / "input" / "csv"
+    for f in files:
+        (rp / f.filename).write_bytes(await f.read())
+    return RedirectResponse(f"/runs/{run_id}/report", status_code=303)
+
+@app.post("/api/runs/{run_id}/upload_png")
+async def upload_png(run_id: str, files: list[UploadFile] = File(...)):
+    rp = run_dir(run_id) / "input" / "png"
+    for f in files:
+        (rp / f.filename).write_bytes(await f.read())
+    return RedirectResponse(f"/runs/{run_id}/report", status_code=303)
+
+@app.get("/runs/{run_id}/files")
+def list_files(run_id: str):
+    rp = RUNS_DIR / run_id
+    if not rp.exists():
+        raise HTTPException(404)
+    return {
+        "csv": [p.name for p in (rp/"input/csv").glob("*")],
+        "png": [p.name for p in (rp/"input/png").glob("*")]
+    }
+
+
+# -------------------------
+# Meta capture per-run
+# Stored at: <run_dir>/meta.json
+# -------------------------
+@app.get("/api/runs/{run_id}/meta")
+def get_run_meta(run_id: str):
+    rp = run_dir(run_id)
+    mp = rp / "meta.json"
+    if not mp.exists():
+        return {}
+    try:
+        return json.loads(mp.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+# -------------------------
+# Save meta (JSON or HTML form)
+# -------------------------

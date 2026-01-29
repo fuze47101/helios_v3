@@ -1,0 +1,347 @@
+
+<!-- /* HELIOS_UI_PATCH */ -->
+<style>
+  .btn {
+    display:inline-flex; align-items:center; justify-content:center;
+    padding:10px 14px; border-radius:12px; border:1px solid #bdbdbd;
+    background:#f7f7f7; cursor:pointer; font-weight:700;
+  }
+  .btn.primary { background:#111; color:#fff; border-color:#111; }
+  .btn.ghost { background:#fff; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .muted { color:#666; }
+  .ok { color:#0a7a2f; font-weight:700; }
+  .bad { color:#b00020; font-weight:700; }
+
+    /* --- Meta polish --- */
+    .metaWrap { display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-top: 10px; }
+    .metaWrap .full { grid-column: 1 / -1; }
+    .field label { display:block; font-size:12px; color: var(--muted); margin: 0 0 6px; }
+    .field input, .field textarea, .field select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #0f0f12;
+      color: var(--fg);
+      font-size: 14px;
+      outline: none;
+    }
+    .field textarea { min-height: 90px; resize: vertical; }
+    .metaActions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top: 10px; }
+    .statusPill { display:inline-flex; gap:8px; align-items:center; padding:6px 10px; border-radius:999px; border:1px solid var(--line); background:#101013; color: var(--muted); font-size:12px; }
+    .statusPill.ok { color: var(--ok); }
+    .statusPill.bad { color: var(--bad); }
+
+</style>
+
+<!DOCTYPE html>
+<html>
+<body>
+<h2>Run {{ run_id }}</h2>
+
+<h3>Upload CSV</h3>
+<form action="/api/runs/{{ run_id }}/upload_csv" method="post" enctype="multipart/form-data">
+  <input type="file" name="files" multiple>
+  <button type="submit">Upload CSV</button>
+</form>
+
+<h3>Upload PNG</h3>
+<form action="/api/runs/{{ run_id }}/upload_png" method="post" enctype="multipart/form-data">
+  <input type="file" name="files" multiple>
+  <button type="submit">Upload PNG</button>
+</form>
+
+<h3>Saved Files</h3>
+<pre id="files"></pre>
+
+<script>
+fetch("/runs/{{ run_id }}/files")
+  .then(r => r.json())
+  .then(d => document.getElementById("files").textContent = JSON.stringify(d, null, 2));
+
+// --- META: load + save ---
+async function metaLoad(){
+  const st = document.getElementById("metaStatus");
+  const up = document.getElementById("metaUpdatedAt");
+  try{
+    // backend may or may not have GET; if not, we fall back to reading /runs/<id>/artifact/meta.json if exposed.
+    // Prefer GET /api/runs/<id>/meta if it exists.
+    let r = await fetch(`/api/runs/${RUN_ID}/meta`, { cache: "no-store" });
+    if(!r.ok){
+      // try file direct (if your backend serves it)
+      r = await fetch(`/runs/${RUN_ID}/artifact/meta.json`, { cache: "no-store" });
+    }
+    if(!r.ok){
+      st.textContent = "No meta yet";
+      st.className = "statusPill";
+      up.textContent = "";
+      return;
+    }
+    const j = await r.json();
+    const m = j.meta ? j.meta : j; // support either {meta:{...}} or raw
+    document.getElementById("meta_test_name").value = m.test_name || "";
+    document.getElementById("meta_sample_id").value = m.sample_id || "";
+    document.getElementById("meta_operator").value = m.operator || "";
+    document.getElementById("meta_condition").value = m.condition || "";
+    document.getElementById("meta_notes").value = m.notes || "";
+    st.textContent = "Loaded";
+    st.className = "statusPill ok";
+    up.textContent = m.updated_at ? (`Updated: ${m.updated_at}`) : "";
+  }catch(e){
+    st.textContent = "Load failed";
+    st.className = "statusPill bad";
+    up.textContent = "";
+  }
+}
+
+async function metaSave(){
+  const st = document.getElementById("metaStatus");
+  const up = document.getElementById("metaUpdatedAt");
+  st.textContent = "Saving…";
+  st.className = "statusPill";
+  up.textContent = "";
+  const payload = {
+    test_name: (document.getElementById("meta_test_name").value || "").trim(),
+    sample_id: (document.getElementById("meta_sample_id").value || "").trim(),
+    operator: (document.getElementById("meta_operator").value || "").trim(),
+    condition: (document.getElementById("meta_condition").value || "").trim(),
+    notes: (document.getElementById("meta_notes").value || "").trim(),
+  };
+  try{
+    const r = await fetch(`/api/runs/${RUN_ID}/meta`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(payload),
+    });
+    const j = await r.json().catch(()=> ({}));
+    if(!r.ok || j.ok === false){
+      st.textContent = "Save failed";
+      st.className = "statusPill bad";
+      up.textContent = j.error ? String(j.error) : "";
+      return;
+    }
+    st.textContent = "Saved";
+    st.className = "statusPill ok";
+    const m = j.meta || payload;
+    up.textContent = m.updated_at ? (`Updated: ${m.updated_at}`) : "Saved";
+    // After save, refresh PDF links/filenames by forcing cache-bust if you display them
+  }catch(e){
+    st.textContent = "Save failed";
+    st.className = "statusPill bad";
+    up.textContent = (e && e.message) ? e.message : "Unknown error";
+  }
+}
+
+function wireMeta(){
+  const btnSave = document.getElementById("btnMetaSave");
+  const btnReload = document.getElementById("btnMetaReload");
+  if(btnSave) btnSave.addEventListener("click", (ev)=>{ ev.preventDefault(); metaSave(); });
+  if(btnReload) btnReload.addEventListener("click", (ev)=>{ ev.preventDefault(); metaLoad(); });
+
+  // Ctrl/Cmd+S saves meta
+  window.addEventListener("keydown", (e)=>{
+    const isMac = navigator.platform.toUpperCase().includes("MAC");
+    if((isMac ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === "s"){
+      e.preventDefault();
+      metaSave();
+    }
+  });
+}
+
+
+wireMeta();
+metaLoad();
+</script>
+
+<br>
+
+<h2>Test Metadata</h2>
+<div style="border:1px solid #e5e5e5;border-radius:12px;padding:14px;max-width:860px;">
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+    <div>
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Test Name</div>
+      <input id="m_test" style="width:260px;padding:8px 10px;font-size:14px;" />
+    </div>
+    <div>
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Sample / Code</div>
+      <input id="m_sample" style="width:220px;padding:8px 10px;font-size:14px;" />
+    </div>
+    <div>
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Operator</div>
+      <input id="m_operator" style="width:200px;padding:8px 10px;font-size:14px;" />
+    </div>
+    <div style="flex:1;min-width:260px;">
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Notes</div>
+      <input id="m_notes" style="width:100%;padding:8px 10px;font-size:14px;" />
+    </div>
+    <button id="m_save" type="button" style="font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid #111;background:#111;color:#fff;cursor:pointer;">
+      Save Meta</button>
+  <span id="metaStatus" class="muted"></span>
+  <buttondata
+    </button>
+    <span id="m_status" style="color:#666;"></span>
+  </div>
+  <div style="color:#666;font-size:12px;margin-top:10px;">Saved as <code>meta.json</code> inside this run folder.</div>
+</div>
+
+<script>
+(function(){
+  // RUN_ID must exist in the page somewhere already.
+  // We'll try to derive it from the H1 "Run XXXXX" if needed.
+  function getRunId(){
+  // Primary: parse /runs/<run_id>/... from URL path
+  const parts = (window.location.pathname || "").split("/").filter(Boolean);
+  const i = parts.indexOf("runs");
+  if (i >= 0 && parts[i+1]) return parts[i+1];
+
+  // Fallback: parse "Run abc123" from page text
+  const txt = document.body.innerText || "";
+  const m = txt.match(/Run\s+([a-zA-Z0-9_-]{6,})/);
+  return m ? m[1] : "";
+}
+)/);
+    return m ? m[1] : "";
+  }
+  const rid = getRunId();
+
+  async function loadMeta(){
+    if(!rid) return {};
+    try{
+      const r = await fetch(`/api/runs/${rid}/meta`, {cache:"no-store"});
+      if(!r.ok) return {};
+      return await r.json();
+    }catch(e){ return {}; }
+  }
+  async function saveMeta(meta){
+    if(!rid) return false;
+    try{
+      const r = await fetch(`/api/runs/${rid}/meta`, {
+        method:"POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(meta||{})
+      });
+      return r.ok;
+    }catch(e){ return false; }
+  }
+
+  // init
+  loadMeta().then(m=>{
+    document.getElementById("m_test").value = m.test_name || "";
+    document.getElementById("m_sample").value = m.sample || "";
+    document.getElementById("m_operator").value = m.operator || "";
+    document.getElementById("m_notes").value = m.notes || "";
+  });
+
+  document.getElementById("m_save").addEventListener("click", async ()=>{
+    document.getElementById("m_status").textContent = "Saving…";
+    const meta = {
+      test_name: document.getElementById("m_test").value.trim(),
+      sample: document.getElementById("m_sample").value.trim(),
+      operator: document.getElementById("m_operator").value.trim(),
+      notes: document.getElementById("m_notes").value.trim(),
+    };
+    const ok = await saveMeta(meta);
+    document.getElementById("m_status").textContent = ok ? "✅ Saved" : "❌ Failed";
+  });
+})();
+</script>
+
+<form action="/start.html" method="get" style="margin-top:18px;"><button type="submit" style="font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid #bbb;background:#f7f7f7;cursor:pointer;">Return to Start</button></form>
+
+<script>
+(function(){
+  // derive run id from URL like /runs/<id> or /runs/<id>/...
+  const m = window.location.pathname.match(/\/runs\/([^\/]+)/);
+  const RUN_ID = m ? m[1] : null;
+
+  const statusEl = document.getElementById("metaStatus");
+  function setStatus(kind, msg){
+    if(!statusEl) return;
+    statusEl.className = kind === "ok" ? "ok" : (kind === "bad" ? "bad" : "muted");
+    statusEl.textContent = msg;
+  }
+
+  // Try to find your save button + fields (by common ids/names)
+  const saveBtn =
+    document.getElementById("btnSaveMeta") ||
+    document.querySelector("button[data-action='save-meta']") ||
+    Array.from(document.querySelectorAll("button")).find(b => /save\s*meta/i.test(b.textContent || ""));
+
+  function val(sel){ const el = document.querySelector(sel); return el ? el.value : ""; }
+
+  if(saveBtn && RUN_ID){
+    saveBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try{
+        setStatus("muted", "Saving…");
+        const payload = {
+          test_name: val("#test_name") || val("input[name='test_name']"),
+          notes: val("#notes") || val("textarea[name='notes']")
+        };
+        const res = await fetch(`/api/runs/${RUN_ID}/meta`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const txt = await res.text().catch(()=> "");
+        if(!res.ok){
+          setStatus("bad", `Meta save failed (${res.status})`);
+          console.warn("meta save failed:", res.status, txt);
+          return;
+        }
+        setStatus("ok", "Meta saved ✅");
+      }catch(err){
+        setStatus("bad", "Meta save failed ❌");
+        console.error(err);
+      }
+    });
+  }
+})();
+</script>
+
+
+<!-- META_CARD_START -->
+<h2 class="no-print">Test Meta</h2>
+<div class="card no-print" id="metaCard">
+  <div class="sub" style="margin-bottom:10px;">These fields save to <code>runs/&lt;run_id&gt;/meta.json</code> and are used for PDF auto-naming.</div>
+
+  <div class="metaWrap">
+    <div class="field">
+      <label for="meta_test_name">Test name (used in PDF filename)</label>
+      <input id="meta_test_name" placeholder="e.g., White_Control_Pad_01" autocomplete="off" />
+    </div>
+
+    <div class="field">
+      <label for="meta_sample_id">Sample ID</label>
+      <input id="meta_sample_id" placeholder="e.g., S1" autocomplete="off" />
+    </div>
+
+    <div class="field">
+      <label for="meta_operator">Operator</label>
+      <input id="meta_operator" placeholder="e.g., andrew" autocomplete="off" />
+    </div>
+
+    <div class="field">
+      <label for="meta_condition">Condition / Notes tag</label>
+      <input id="meta_condition" placeholder="e.g., Control Pad / LED / Temp / etc." autocomplete="off" />
+    </div>
+
+    <div class="field full">
+      <label for="meta_notes">Notes</label>
+      <textarea id="meta_notes" placeholder="Anything that helps match handwritten sheet to this run…"></textarea>
+    </div>
+  </div>
+
+  <div class="metaActions">
+    <button class="btn primary" id="btnMetaSave">Save Meta</button>
+    <button class="btn secondary" id="btnMetaReload" type="button">Reload Meta</button>
+    <span class="statusPill" id="metaStatus">Not saved</span>
+    <span class="muted" id="metaUpdatedAt" style="font-size:12px;"></span>
+  </div>
+</div>
+<!-- META_CARD_END -->
+
+</body>
+</html>

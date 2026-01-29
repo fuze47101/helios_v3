@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<body>
+<h2>Run {{ run_id }}</h2>
+
+<h3>Upload CSV</h3>
+<form action="/api/runs/{{ run_id }}/upload_csv" method="post" enctype="multipart/form-data">
+  <input type="file" name="files" multiple>
+  <button type="submit">Upload CSV</button>
+</form>
+
+<h3>Upload PNG</h3>
+<form action="/api/runs/{{ run_id }}/upload_png" method="post" enctype="multipart/form-data">
+  <input type="file" name="files" multiple>
+  <button type="submit">Upload PNG</button>
+</form>
+
+<h3>Saved Files</h3>
+<pre id="files"></pre>
+
+<script>
+fetch("/runs/{{ run_id }}/files")
+  .then(r => r.json())
+  .then(d => document.getElementById("files").textContent = JSON.stringify(d, null, 2));
+</script>
+
+<br>
+<a href="/start.html">Return to Start</a>
+</body>
+</html>

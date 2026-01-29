@@ -1,0 +1,529 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Helios Run {{ run_id }}</title>
+  <style>
+    body { font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; margin:24px; background:#f6f6f7; color:#111; }
+    .top { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+    .title { display:flex; align-items:baseline; gap:12px; }
+    h1 { margin:0; font-size:48px; letter-spacing:-0.02em; }
+    .pill { background:#111; color:#fff; border-radius:999px; padding:6px 12px; font-weight:800; font-size:14px; }
+    .btn { background:#111; color:#fff; border:none; border-radius:12px; padding:10px 14px; font-size:14px; font-weight:800; cursor:pointer; }
+    .btn.secondary { background:#fff; color:#111; border:1px solid #ddd; }
+    .btn:disabled { opacity:.5; cursor:not-allowed; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; align-items:start; }
+    @media (max-width: 980px){ .grid{ grid-template-columns: 1fr; } }
+    .card { background:#fff; border:1px solid #e6e6ea; border-radius:16px; padding:16px; }
+    .card h2 { margin:0 0 10px 0; font-size:20px; }
+    .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .muted { color:#666; font-size:13px; }
+    .mono { font-family: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace; }
+    input[type="text"], textarea { width:100%; border:1px solid #ddd; border-radius:10px; padding:10px 12px; font-size:14px; background:#fff; }
+    textarea { min-height:90px; resize:vertical; }
+    label { font-size:12px; color:#666; font-weight:800; display:block; margin-bottom:6px; }
+    .meta-grid { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:12px; }
+    @media (max-width: 980px){ .meta-grid{ grid-template-columns: 1fr; } }
+
+    /* flipbook */
+    .flip { display:grid; grid-template-columns: 380px 1fr; gap:16px; align-items:start; }
+    @media (max-width: 980px){ .flip{ grid-template-columns: 1fr; } }
+    .framebox { border:1px solid #e6e6ea; border-radius:16px; overflow:hidden; background:#000; }
+    .framebox img { width:100%; height:auto; display:block; }
+
+    /* thumbs */
+    .thumbs { display:grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap:10px; }
+    .thumb { border:1px solid #e6e6ea; border-radius:12px; padding:8px; }
+    .thumb img { width:100%; height:auto; display:block; border-radius:8px; }
+    .thumb .cap { margin-top:6px; font-size:11px; color:#444; word-break:break-all; }
+
+    /* results */
+    table { width:100%; border-collapse:collapse; }
+    td { padding:8px 0; border-bottom:1px solid #f0f0f2; }
+    td.k { color:#666; font-weight:800; width:46%; }
+    td.v { font-weight:800; }
+    .dot { width:10px; height:10px; border-radius:999px; background:#999; display:inline-block; }
+    .dot.ok { background:#16a34a; }
+    .dot.err { background:#dc2626; }
+    .dot.run { background:#f59e0b; }
+
+    /* plot gallery */
+    .plots { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
+    .plot { border:1px solid #e6e6ea; border-radius:14px; overflow:hidden; }
+    .plot img { width:100%; height:auto; display:block; }
+    .plot .cap { padding:8px 10px; font-size:12px; color:#444; border-top:1px solid #f0f0f2; }
+  </style>
+</head>
+<body>
+
+  <div class="top">
+    <div class="title">
+      <h1>Run</h1>
+      <span class="pill mono">{{ run_id }}</span>
+    </div>
+    <div class="row">
+      <a class="btn secondary" href="/start.html" style="text-decoration:none;">Return to Start</a>
+      <a class="btn secondary" href="/runs/{{ run_id }}/report.pdf?download=1" style="text-decoration:none;">Download PDF</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Upload</h2>
+
+      <form action="/api/runs/{{ run_id }}/upload/csv" method="post" enctype="multipart/form-data" style="margin-bottom:10px;">
+        <div class="row">
+          <input type="file" name="files" multiple accept=".csv" />
+          <button class="btn" type="submit">Upload CSV</button>
+        </div>
+        <div class="muted">Saved to <span class="mono">runs/{{ run_id }}/input/csv</span>.</div>
+      </form>
+
+      <form action="/api/runs/{{ run_id }}/upload/png" method="post" enctype="multipart/form-data">
+        <div class="row">
+          <input type="file" name="files" multiple accept=".png" />
+          <button class="btn" type="submit">Upload PNG</button>
+        </div>
+        <div class="muted">Saved to <span class="mono">runs/{{ run_id }}/input/png</span>.</div>
+      </form>
+
+      <hr style="border:none; border-top:1px solid #eee; margin:14px 0;" />
+
+      <div class="row" style="justify-content:space-between;">
+        <div class="row">
+          <span id="dot" class="dot"></span>
+          <div>
+            <div style="font-weight:900;">Status</div>
+            <div class="muted mono" id="statusText">loading…</div>
+          </div>
+        </div>
+        <div class="row">
+          <button id="analyzeBtn" class="btn" type="button">Analyze</button>
+          <button id="refreshBtn" class="btn secondary" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <div class="muted" style="margin-top:10px;">
+        Analysis outputs: <span class="mono">analysis_out/frame_metrics.csv</span>, <span class="mono">analysis_out/summary.json</span>, <span class="mono">analysis_out/plots</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Results</h2>
+      <div class="muted">Computed from <span class="mono">frame_metrics.csv</span> (peak + percentages).</div>
+      <div style="margin-top:10px;">
+        <table>
+          <tr><td class="k">Frames</td><td class="v mono" id="r_frames">—</td></tr>
+          <tr><td class="k">Peak wet area (cm²)</td><td class="v mono" id="r_peak_area">—</td></tr>
+          <tr><td class="k">Peak frame</td><td class="v mono" id="r_peak_frame">—</td></tr>
+          <tr><td class="k">Peak wet pixels</td><td class="v mono" id="r_peak_pixels">—</td></tr>
+          <tr><td class="k">Peak tmean_wet (°C)</td><td class="v mono" id="r_peak_tmean">—</td></tr>
+          <tr><td class="k">Peak tmax_wet (°C)</td><td class="v mono" id="r_peak_tmax">—</td></tr>
+          <tr><td class="k">Peak wet area % of max</td><td class="v mono" id="r_peak_pct">—</td></tr>
+        </table>
+      </div>
+
+      <div class="row" style="margin-top:12px;">
+        <a class="btn secondary" href="/runs/{{ run_id }}/artifact/analysis_out/frame_metrics.csv" style="text-decoration:none;">Download frame_metrics.csv</a>
+        <a class="btn secondary" href="/runs/{{ run_id }}/artifact/analysis_out/summary.json" style="text-decoration:none;">View summary.json</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h2>Test Metadata</h2>
+    <div class="muted">Saved to <span class="mono">runs/{{ run_id }}/meta.json</span> and used for PDF filename.</div>
+
+    <div class="meta-grid" style="margin-top:12px;">
+      <div>
+        <label>Test Name</label>
+        <input id="m_test_name" type="text" placeholder="e.g., White_Control_Pad_01" />
+      </div>
+      <div>
+        <label>Sample / Code</label>
+        <input id="m_sample_id" type="text" placeholder="e.g., S1" />
+      </div>
+      <div>
+        <label>Operator</label>
+        <input id="m_operator" type="text" placeholder="e.g., andrew" />
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <label>Notes</label>
+      <textarea id="m_notes" placeholder="Anything that helps match handwritten sheet to this run…"></textarea>
+    </div>
+
+    <div class="row" style="margin-top:12px;">
+      <button class="btn" id="saveMetaBtn" type="button">Save Meta</button>
+      <button class="btn secondary" id="reloadMetaBtn" type="button">Reload Meta</button>
+      <span class="muted mono" id="metaStatus"></span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h2>Flipbook</h2>
+    <div class="muted">Plays your uploaded PNG frames in order.</div>
+
+    <div class="flip" style="margin-top:12px;">
+      <div class="framebox">
+        <img id="flipImg" src="" alt="frame" />
+      </div>
+
+      <div>
+        <div class="row" style="justify-content:space-between;">
+          <div class="muted mono" id="flipLabel">frame: —</div>
+          <div class="row">
+            <button class="btn secondary" id="prevBtn" type="button">Prev</button>
+            <button class="btn" id="playBtn" type="button">Play</button>
+            <button class="btn secondary" id="nextBtn" type="button">Next</button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <input id="flipSlider" type="range" min="0" max="0" value="0" style="width:100%;" />
+        </div>
+
+        <div class="muted" style="margin-top:10px;">
+          Tip: If you want the flipbook to use <span class="mono">analysis_out/thumbnails</span> later, we can switch sources.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h2>PNG Thumbnails</h2>
+    <div class="muted">Quick visual check under this run.</div>
+    <div id="thumbs" class="thumbs" style="margin-top:12px;"></div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <h2>Plots</h2>
+    <div class="muted">From <span class="mono">analysis_out/plots</span>.</div>
+    <div id="plots" class="plots" style="margin-top:12px;"></div>
+  </div>
+
+<script>
+const RUN_ID = "{{ run_id }}";
+
+let PNGS = [];
+let flipIdx = 0;
+let playTimer = null;
+
+function setStatus(state, msg){
+  const dot = document.getElementById("dot");
+  dot.className = "dot";
+  if(state === "done") dot.classList.add("ok");
+  else if(state === "error") dot.classList.add("err");
+  else if(state === "running") dot.classList.add("run");
+  document.getElementById("statusText").textContent = msg || state || "";
+}
+
+async function refreshStatus(){
+  try{
+    const r = await fetch(`/api/runs/${RUN_ID}/status`);
+    const j = await r.json();
+    if(j.ok){
+      const state = j.state || "idle";
+      if(state === "done") setStatus("done", `done • frames=${j.frames ?? "?"}`);
+      else if(state === "error") setStatus("error", (j.errors && j.errors[0]) ? j.errors[0] : "error");
+      else if(state === "running") setStatus("running", "running…");
+      else setStatus("idle", j.message || "idle");
+    }else{
+      setStatus("error", j.error || "status error");
+    }
+  }catch(e){
+    setStatus("error", String(e));
+  }
+}
+
+async function analyze(){
+  const btn = document.getElementById("analyzeBtn");
+  btn.disabled = true;
+  setStatus("running", "running…");
+  try{
+    const r = await fetch(`/api/runs/${RUN_ID}/analyze`, {method:"POST"});
+    const j = await r.json();
+    if(j.ok){
+      setStatus("done", `done • frames=${j.frames}`);
+    }else{
+      setStatus("error", j.error || "analyze failed");
+    }
+  }catch(e){
+    setStatus("error", String(e));
+  }finally{
+    btn.disabled = false;
+    await refreshStatus();
+    await refreshAnalysis();
+    await refreshMeta();
+  }
+}
+
+function safeFloat(x){
+  const v = parseFloat(x);
+  return Number.isFinite(v) ? v : null;
+}
+
+function parseCSV(text){
+  const lines = text.trim().split(/\r?\n/);
+  if(lines.length < 2) return [];
+  const hdr = lines[0].split(",");
+  const rows = [];
+  for(let i=1;i<lines.length;i++){
+    if(!lines[i]) continue;
+    const cols = lines[i].split(",");
+    const obj = {};
+    for(let c=0;c<hdr.length;c++){
+      obj[hdr[c]] = (cols[c] ?? "");
+    }
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function updateResultsFromFrameMetrics(rows){
+  document.getElementById("r_frames").textContent = String(rows.length || 0);
+
+  if(!rows.length){
+    document.getElementById("r_peak_area").textContent = "—";
+    document.getElementById("r_peak_frame").textContent = "—";
+    document.getElementById("r_peak_pixels").textContent = "—";
+    document.getElementById("r_peak_tmean").textContent = "—";
+    document.getElementById("r_peak_tmax").textContent = "—";
+    document.getElementById("r_peak_pct").textContent = "—";
+    return;
+  }
+
+  // pick peak by wet_area_cm2 if present, else wet_pixels
+  let best = null;
+  let bestKey = -Infinity;
+
+  // compute max for percentage
+  let maxArea = -Infinity;
+
+  for(const r of rows){
+    const a = safeFloat(r.wet_area_cm2);
+    if(a !== null) maxArea = Math.max(maxArea, a);
+  }
+
+  for(const r of rows){
+    const a = safeFloat(r.wet_area_cm2);
+    const p = safeFloat(r.wet_pixels);
+    const key = (a !== null) ? a : (p !== null ? p : -Infinity);
+    if(key > bestKey){
+      bestKey = key;
+      best = r;
+    }
+  }
+
+  const peakArea = safeFloat(best.wet_area_cm2);
+  const peakPixels = safeFloat(best.wet_pixels);
+  const peakFrame = best.frame ?? best.file ?? "—";
+  const peakTmean = safeFloat(best.tmean_c) ?? safeFloat(best.tmean_wet);
+  const peakTmax  = safeFloat(best.tmax_c) ?? safeFloat(best.tmax_wet);
+
+  document.getElementById("r_peak_area").textContent = (peakArea !== null) ? peakArea.toFixed(3) : "—";
+  document.getElementById("r_peak_pixels").textContent = (peakPixels !== null) ? String(Math.round(peakPixels)) : "—";
+  document.getElementById("r_peak_frame").textContent = String(peakFrame);
+  document.getElementById("r_peak_tmean").textContent = (peakTmean !== null) ? peakTmean.toFixed(2) : "—";
+  document.getElementById("r_peak_tmax").textContent  = (peakTmax !== null) ? peakTmax.toFixed(2) : "—";
+
+  if(peakArea !== null && Number.isFinite(maxArea) && maxArea > 0){
+    const pct = (peakArea / maxArea) * 100.0;
+    document.getElementById("r_peak_pct").textContent = pct.toFixed(1) + "%";
+  }else{
+    document.getElementById("r_peak_pct").textContent = "—";
+  }
+}
+
+function buildThumbs(pngFiles){
+  PNGS = pngFiles.slice();
+  const wrap = document.getElementById("thumbs");
+  wrap.innerHTML = "";
+  if(!PNGS.length){
+    wrap.innerHTML = `<div class="muted">No PNGs yet.</div>`;
+    return;
+  }
+  for(const name of PNGS){
+    const div = document.createElement("div");
+    div.className = "thumb";
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.src = `/runs/${RUN_ID}/artifact/input/png/${encodeURIComponent(name)}`;
+    img.alt = name;
+    img.addEventListener("click", () => setFlipToName(name));
+    const cap = document.createElement("div");
+    cap.className = "cap mono";
+    cap.textContent = name;
+    div.appendChild(img);
+    div.appendChild(cap);
+    wrap.appendChild(div);
+  }
+
+  // init flipbook
+  flipIdx = 0;
+  document.getElementById("flipSlider").max = String(Math.max(0, PNGS.length - 1));
+  document.getElementById("flipSlider").value = "0";
+  renderFlip();
+}
+
+function setFlipToIndex(i){
+  if(!PNGS.length) return;
+  flipIdx = Math.max(0, Math.min(PNGS.length - 1, i));
+  document.getElementById("flipSlider").value = String(flipIdx);
+  renderFlip();
+}
+
+function setFlipToName(name){
+  const i = PNGS.indexOf(name);
+  if(i >= 0) setFlipToIndex(i);
+}
+
+function renderFlip(){
+  if(!PNGS.length) return;
+  const name = PNGS[flipIdx];
+  const img = document.getElementById("flipImg");
+  img.src = `/runs/${RUN_ID}/artifact/input/png/${encodeURIComponent(name)}`;
+  document.getElementById("flipLabel").textContent = `frame ${flipIdx+1}/${PNGS.length} • ${name}`;
+}
+
+function stopPlay(){
+  if(playTimer){
+    clearInterval(playTimer);
+    playTimer = null;
+  }
+  document.getElementById("playBtn").textContent = "Play";
+}
+
+function togglePlay(){
+  if(playTimer){
+    stopPlay();
+    return;
+  }
+  document.getElementById("playBtn").textContent = "Pause";
+  playTimer = setInterval(() => {
+    if(!PNGS.length) return;
+    const next = (flipIdx + 1) % PNGS.length;
+    setFlipToIndex(next);
+  }, 180);
+}
+
+function buildPlots(plotFiles){
+  const wrap = document.getElementById("plots");
+  wrap.innerHTML = "";
+  if(!plotFiles.length){
+    wrap.innerHTML = `<div class="muted">No plots yet.</div>`;
+    return;
+  }
+  for(const name of plotFiles){
+    const div = document.createElement("div");
+    div.className = "plot";
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.src = `/runs/${RUN_ID}/artifact/analysis_out/plots/${encodeURIComponent(name)}`;
+    img.alt = name;
+    const cap = document.createElement("div");
+    cap.className = "cap mono";
+    cap.textContent = name;
+    div.appendChild(img);
+    div.appendChild(cap);
+    wrap.appendChild(div);
+  }
+}
+
+async function refreshAnalysis(){
+  // input file list (PNGs) from /runs/<run>/files
+  const files = await (await fetch(`/runs/${RUN_ID}/files`)).json();
+  buildThumbs(files.png_files || []);
+
+  // analysis outputs list (plots, thumbs, etc)
+  const af = await (await fetch(`/runs/${RUN_ID}/analysis_files`)).json();
+  if(af.ok){
+    buildPlots(af.plots || []);
+  }
+
+  // load frame_metrics.csv and compute peak metrics
+  try{
+    const r = await fetch(`/runs/${RUN_ID}/artifact/analysis_out/frame_metrics.csv`);
+    if(r.ok){
+      const text = await r.text();
+      const rows = parseCSV(text);
+      updateResultsFromFrameMetrics(rows);
+    }else{
+      updateResultsFromFrameMetrics([]);
+    }
+  }catch(e){
+    updateResultsFromFrameMetrics([]);
+  }
+}
+
+async function saveMeta(){
+  const meta = {
+    test_name: document.getElementById("m_test_name").value || "",
+    sample_id: document.getElementById("m_sample_id").value || "",
+    operator: document.getElementById("m_operator").value || "",
+    notes: document.getElementById("m_notes").value || ""
+  };
+  const st = document.getElementById("metaStatus");
+  st.textContent = "saving…";
+  try{
+    const r = await fetch(`/api/runs/${RUN_ID}/meta`, {
+      method:"POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify(meta)
+    });
+    const j = await r.json();
+    st.textContent = j.ok ? "saved" : ("save failed: " + (j.error || "unknown"));
+  }catch(e){
+    st.textContent = "save failed: " + String(e);
+  }
+}
+
+async function refreshMeta(){
+  const st = document.getElementById("metaStatus");
+  st.textContent = "loading…";
+  try{
+    const r = await fetch(`/runs/${RUN_ID}/artifact/meta.json`);
+    if(!r.ok){
+      st.textContent = "no meta yet";
+      return;
+    }
+    const j = await r.json();
+    document.getElementById("m_test_name").value = j.test_name || "";
+    document.getElementById("m_sample_id").value = j.sample_id || "";
+    document.getElementById("m_operator").value = j.operator || "";
+    document.getElementById("m_notes").value = j.notes || "";
+    st.textContent = "loaded";
+  }catch(e){
+    st.textContent = "load failed: " + String(e);
+  }
+}
+
+document.getElementById("refreshBtn").addEventListener("click", async () => {
+  await refreshStatus();
+  await refreshAnalysis();
+  await refreshMeta();
+});
+
+document.getElementById("analyzeBtn").addEventListener("click", analyze);
+
+document.getElementById("saveMetaBtn").addEventListener("click", saveMeta);
+document.getElementById("reloadMetaBtn").addEventListener("click", refreshMeta);
+
+document.getElementById("flipSlider").addEventListener("input", (e) => {
+  stopPlay();
+  setFlipToIndex(parseInt(e.target.value || "0", 10));
+});
+
+document.getElementById("prevBtn").addEventListener("click", () => { stopPlay(); setFlipToIndex(flipIdx - 1); });
+document.getElementById("nextBtn").addEventListener("click", () => { stopPlay(); setFlipToIndex(flipIdx + 1); });
+document.getElementById("playBtn").addEventListener("click", togglePlay);
+
+refreshStatus();
+refreshAnalysis();
+refreshMeta();
+</script>
+
+</body>
+</html>

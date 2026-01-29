@@ -1,0 +1,13 @@
+{
+  "run_id": "acd70f1b7b",
+  "frames": 33,
+  "matched": true,
+  "csv_count": 33,
+  "png_count": 33,
+  "first": "IR000475",
+  "last": "IR000507",
+  "generated_at": "2026-01-29T02:07:20Z",
+  "outputs": {
+    "frame_metrics_csv": "analysis_out/frame_metrics.csv"
+  }
+}

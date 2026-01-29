@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<body>
+<h2>Run {{ run_id }}</h2>
+
+<h3>Upload CSV</h3>
+<form action="/api/runs/{{ run_id }}/upload_csv" method="post" enctype="multipart/form-data">
+  <input type="file" name="files" multiple>
+  <button type="submit">Upload CSV</button>
+</form>
+
+<h3>Upload PNG</h3>
+<form action="/api/runs/{{ run_id }}/upload_png" method="post" enctype="multipart/form-data">
+  <input type="file" name="files" multiple>
+  <button type="submit">Upload PNG</button>
+</form>
+
+<h3>Saved Files</h3>
+<pre id="files"></pre>
+
+<script>
+fetch("/runs/{{ run_id }}/files")
+  .then(r => r.json())
+  .then(d => document.getElementById("files").textContent = JSON.stringify(d, null, 2));
+</script>
+
+<br>
+
+<h2>Test Metadata</h2>
+<div style="border:1px solid #e5e5e5;border-radius:12px;padding:14px;max-width:860px;">
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+    <div>
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Test Name</div>
+      <input id="m_test" style="width:260px;padding:8px 10px;font-size:14px;" />
+    </div>
+    <div>
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Sample / Code</div>
+      <input id="m_sample" style="width:220px;padding:8px 10px;font-size:14px;" />
+    </div>
+    <div>
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Operator</div>
+      <input id="m_operator" style="width:200px;padding:8px 10px;font-size:14px;" />
+    </div>
+    <div style="flex:1;min-width:260px;">
+      <div style="color:#666;font-size:12px;margin-bottom:4px;">Notes</div>
+      <input id="m_notes" style="width:100%;padding:8px 10px;font-size:14px;" />
+    </div>
+    <button id="m_save" type="button" style="font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid #111;background:#111;color:#fff;cursor:pointer;">
+      Save Metadata
+    </button>
+    <span id="m_status" style="color:#666;"></span>
+  </div>
+  <div style="color:#666;font-size:12px;margin-top:10px;">Saved as <code>meta.json</code> inside this run folder.</div>
+</div>
+
+<script>
+(function(){
+  // RUN_ID must exist in the page somewhere already.
+  // We'll try to derive it from the H1 "Run XXXXX" if needed.
+  function getRunId(){
+  // Primary: parse /runs/<run_id>/... from URL path
+  const parts = (window.location.pathname || "").split("/").filter(Boolean);
+  const i = parts.indexOf("runs");
+  if (i >= 0 && parts[i+1]) return parts[i+1];
+
+  // Fallback: parse "Run abc123" from page text
+  const txt = document.body.innerText || "";
+  const m = txt.match(/Run\s+([a-zA-Z0-9_-]{6,})/);
+  return m ? m[1] : "";
+}
+)/);
+    return m ? m[1] : "";
+  }
+  const rid = getRunId();
+
+  async function loadMeta(){
+    if(!rid) return {};
+    try{
+      const r = await fetch(`/api/runs/${rid}/meta`, {cache:"no-store"});
+      if(!r.ok) return {};
+      return await r.json();
+    }catch(e){ return {}; }
+  }
+  async function saveMeta(meta){
+    if(!rid) return false;
+    try{
+      const r = await fetch(`/api/runs/${rid}/meta`, {
+        method:"POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(meta||{})
+      });
+      return r.ok;
+    }catch(e){ return false; }
+  }
+
+  // init
+  loadMeta().then(m=>{
+    document.getElementById("m_test").value = m.test_name || "";
+    document.getElementById("m_sample").value = m.sample || "";
+    document.getElementById("m_operator").value = m.operator || "";
+    document.getElementById("m_notes").value = m.notes || "";
+  });
+
+  document.getElementById("m_save").addEventListener("click", async ()=>{
+    document.getElementById("m_status").textContent = "Saving…";
+    const meta = {
+      test_name: document.getElementById("m_test").value.trim(),
+      sample: document.getElementById("m_sample").value.trim(),
+      operator: document.getElementById("m_operator").value.trim(),
+      notes: document.getElementById("m_notes").value.trim(),
+    };
+    const ok = await saveMeta(meta);
+    document.getElementById("m_status").textContent = ok ? "✅ Saved" : "❌ Failed";
+  });
+})();
+</script>
+
+<form action="/start.html" method="get" style="margin-top:18px;"><button type="submit" style="font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid #bbb;background:#f7f7f7;cursor:pointer;">Return to Start</button></form>
+</body>
+</html>
